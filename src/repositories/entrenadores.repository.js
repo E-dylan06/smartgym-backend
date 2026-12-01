@@ -54,12 +54,12 @@ export class EntrenadoresRepository {
       `SELECT r.id_reserva, r.fecha_reserva, r.estado AS estado_reserva,
               u.id_usuario, u.nombre AS alumno_nombre, u.correo AS alumno_correo,
               u.telefono AS alumno_telefono, u.foto_url AS alumno_foto,
-              a.id_asistencia, COALESCE(a.asistio, 'no') AS asistio, a.fecha_marcado
+              a.id_asistencia, CASE WHEN a.fecha_marcado IS NULL THEN NULL ELSE a.asistio END AS asistio, a.fecha_marcado
        FROM reservas r
        INNER JOIN usuarios u ON r.id_usuario = u.id_usuario
-       LEFT JOIN asistencias a ON r.id_reserva = a.id_reserva
+       LEFT JOIN asistencias a ON r.id_reserva = a.id_reserva AND a.activo=1
        WHERE r.id_horario = ?
-         AND r.estado = 'confirmada'
+         AND r.estado IN ('confirmada','finalizada')
          AND r.activo = 1
        ORDER BY u.nombre ASC`,
       [idHorario]
@@ -99,7 +99,7 @@ export class EntrenadoresRepository {
        FROM horarios h
        INNER JOIN entrenadores e ON h.id_entrenador = e.id_entrenador
        LEFT JOIN reservas r ON h.id_horario = r.id_horario AND r.estado = 'confirmada' AND r.activo = 1
-       LEFT JOIN asistencias a ON r.id_reserva = a.id_reserva
+       LEFT JOIN asistencias a ON r.id_reserva = a.id_reserva AND a.activo=1
        WHERE e.id_usuario = ?`,
       [idUsuario]
     );

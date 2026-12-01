@@ -1,3 +1,4 @@
+import { peruDay, sessionTime, isFutureSession, validCalendarDay } from '../utils/calendar.js';
 import { entrenadoresRepository } from '../repositories/entrenadores.repository.js';
 import { pool } from '../config/db.js';
 import { emitNotificationToUser } from '../config/socket.js';
@@ -78,7 +79,7 @@ export class EntrenadoresService {
         ? horario.fecha.toISOString().split('T')[0]
         : horario.fecha.toString().substring(0, 10);
       const horaStr = horario.hora_inicio.toString().substring(0, 8);
-      const claseOriginalTime = new Date(`${fechaStr}T${horaStr}`).getTime();
+      const claseOriginalTime = sessionTime(fechaStr, horaStr);
       const diffMs = claseOriginalTime - Date.now();
       const horasRestantes = diffMs / (1000 * 60 * 60);
 
@@ -91,8 +92,8 @@ export class EntrenadoresService {
       }
 
       // 3. Validar nueva fecha (no puede ser pasada)
-      const hoyStr = new Date().toISOString().split('T')[0];
-      if (fecha_nueva < hoyStr) {
+      const hoyStr = peruDay();
+      if (!validCalendarDay(fecha_nueva) || fecha_nueva < hoyStr) {
         const error = new Error('No puedes reprogramar una clase a una fecha pasada');
         error.statusCode = 400;
         throw error;
@@ -108,6 +109,7 @@ export class EntrenadoresService {
       };
 
       const horaInicioNorm = formatTime(hora_inicio_nueva);
+      if (!isFutureSession(fecha_nueva, horaInicioNorm)) throw Object.assign(new Error('La nueva hora de inicio debe ser futura'), {statusCode:400});
       const [h, m] = horaInicioNorm.split(':').map(Number);
       const totalMin = h * 60 + m + (horario.duracion_minutos || 60);
       const finH = String(Math.floor(totalMin / 60)).padStart(2, '0');

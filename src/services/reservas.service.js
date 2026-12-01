@@ -1,3 +1,4 @@
+import { peruDay, sessionTime, isFutureSession } from '../utils/calendar.js';
 import { pool } from '../config/db.js';
 import { emitNotificationToUser, emitNotificationToRole } from '../config/socket.js';
 import { reservasRepository } from '../repositories/reservas.repository.js';
@@ -40,6 +41,8 @@ export class ReservasService {
         error.statusCode = 400;
         throw error;
       }
+
+      if (!isFutureSession(horario.fecha, horario.hora_inicio)) throw Object.assign(new Error('La sesión ya comenzó o terminó'), {statusCode:400});
 
       // 2. Validar aforo y cupos
       if (horario.cupos_disponibles <= 0 || horario.estado !== 'disponible') {
@@ -214,9 +217,9 @@ export class ReservasService {
       return String(f).substring(0, 10);
     };
 
-    const hoy = new Date().toISOString().split('T')[0];
-    const proximas = reservas.filter((r) => r.estado === 'confirmada' && getFechaStr(r.fecha) >= hoy);
-    const historial = reservas.filter((r) => r.estado !== 'confirmada' || getFechaStr(r.fecha) < hoy);
+    const esProxima = r => r.estado === 'confirmada' && isFutureSession(getFechaStr(r.fecha), r.hora_inicio);
+    const proximas = reservas.filter(esProxima).sort((a,b) => sessionTime(a.fecha,a.hora_inicio)-sessionTime(b.fecha,b.hora_inicio));
+    const historial = reservas.filter(r => !esProxima(r));
 
     return {
       total: reservas.length,
@@ -245,8 +248,8 @@ export class ReservasService {
         throw error;
       }
 
-      if (reserva.estado === 'cancelada') {
-        const error = new Error('Esta reserva ya se encuentra cancelada');
+      if (reserva.estado !== 'confirmada') {
+        const error = new Error('Solo se pueden cancelar reservas confirmadas');
         error.statusCode = 400;
         throw error;
       }
@@ -259,7 +262,7 @@ export class ReservasService {
             ? horario.fecha.toISOString().split('T')[0]
             : horario.fecha.toString().substring(0, 10);
           const horaStr = horario.hora_inicio.toString().substring(0, 8);
-          const claseTime = new Date(`${fechaStr}T${horaStr}`).getTime();
+          const claseTime = sessionTime(fechaStr, horaStr);
           const diffMs = claseTime - Date.now();
           const horasRestantes = diffMs / (1000 * 60 * 60);
 
@@ -341,7 +344,7 @@ export class ReservasService {
           ? horarioOriginal.fecha.toISOString().split('T')[0]
           : horarioOriginal.fecha.toString().substring(0, 10);
         const horaStr = horarioOriginal.hora_inicio.toString().substring(0, 8);
-        const claseOriginalTime = new Date(`${fechaStr}T${horaStr}`).getTime();
+        const claseOriginalTime = sessionTime(fechaStr, horaStr);
         const diffMs = claseOriginalTime - Date.now();
         const horasRestantes = diffMs / (1000 * 60 * 60);
 
@@ -375,6 +378,11 @@ export class ReservasService {
         throw error;
       }
 
+      if (!isFutureSession(horarioNuevo.fecha, horarioNuevo.hora_inicio)) throw Object.assign(new Error('El nuevo horario debe ser futuro'), {statusCode:400});
+      if (!esAdmin && (Number(horarioNuevo.id_entrenador) !== Number(horarioOriginal?.id_entrenador) || String(horarioNuevo.fecha).slice(0,10) > peruDay(Date.now(),7))) throw Object.assign(new Error('El nuevo horario debe ser del mismo entrenador y dentro de los próximos 7 días'), {statusCode:400});
+      // El índice único impide mover una reserva hacia una combinación ya registrada.
+      const previaDestino = await this.reservasRepo.findByUserAndHorario(reserva.id_usuario, nuevo_id_horario, connection);
+      if (previaDestino) throw Object.assign(new Error('Ya existe una reserva anterior para ese horario. Selecciona otro horario o vuelve a reservarlo desde el catálogo.'), {statusCode:409});
       // 4. Validar duplicidad en el nuevo horario
       const duplicada = await this.reservasRepo.findDuplicada(reserva.id_usuario, nuevo_id_horario, connection);
       if (duplicada) {
@@ -412,6 +420,7 @@ export class ReservasService {
 
       // c) Actualizar id_horario en la reserva
       await this.reservasRepo.updateHorarioReserva(idReserva, nuevo_id_horario, connection);
+      await this.asistenciasRepo.createInitial(idReserva, connection);
 
       // d) Registrar justificante en la tabla reprogramaciones_reservas
       const idReprogramacion = await this.reservasRepo.registrarReprogramacion(

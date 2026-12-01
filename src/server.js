@@ -6,6 +6,8 @@ import app from './app.js';
 import { checkConnection } from './config/db.js';
 import { initSocket } from './config/socket.js';
 
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('JWT_SECRET debe tener al menos 32 caracteres aleatorios. Revisa .env');
+
 const PORT = process.env.PORT || 3000;
 
 // Crear servidor HTTP nativo para soportar Express y Socket.IO simultáneamente

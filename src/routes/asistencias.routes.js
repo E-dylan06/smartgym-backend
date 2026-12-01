@@ -11,7 +11,7 @@ const router = Router();
 router.use(authenticateToken);
 
 // Marcar asistencia (Solo personal autorizado: entrenadores, recepcionistas, admin)
-router.post('/marcar', requireRole('entrenador', 'recepcionista', 'administrador'), marcarAsistencia);
+router.post('/marcar', requireRole('entrenador', 'administrador'), marcarAsistencia);
 
 // Consultar mis asistencias (Cliente)
 router.get('/mis-asistencias', getMisAsistencias);

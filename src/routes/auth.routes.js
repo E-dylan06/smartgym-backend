@@ -10,13 +10,16 @@ import {
 import { validateFields } from '../middlewares/validate.middleware.js';
 import { authenticateToken } from '../middlewares/auth.middleware.js';
 
+import { limitRequests } from '../middlewares/rateLimit.middleware.js';
 const router = Router();
+const loginLimit = limitRequests(30, 15*60*1000);
+const recoveryLimit = limitRequests(12, 15*60*1000);
 
 // Rutas públicas
 router.post('/register', registerValidator, validateFields, authController.register);
-router.post('/login', loginValidator, validateFields, authController.login);
-router.post('/forgot-password', forgotPasswordValidator, validateFields, authController.forgotPassword);
-router.post('/reset-password', resetPasswordValidator, validateFields, authController.resetPassword);
+router.post('/login', loginLimit, loginValidator, validateFields, authController.login);
+router.post('/forgot-password', recoveryLimit, forgotPasswordValidator, validateFields, authController.forgotPassword);
+router.post('/reset-password', recoveryLimit, resetPasswordValidator, validateFields, authController.resetPassword);
 
 // Rutas protegidas
 router.get('/me', authenticateToken, authController.getMe);

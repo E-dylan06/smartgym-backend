@@ -96,10 +96,10 @@ export class ReservasRepository {
        INNER JOIN entrenadores e ON h.id_entrenador = e.id_entrenador
        INNER JOIN usuarios u_ent ON e.id_usuario = u_ent.id_usuario
        LEFT JOIN especialidades esp ON e.id_especialidad = esp.id_especialidad
-       LEFT JOIN asistencias a ON r.id_reserva = a.id_reserva
+       LEFT JOIN asistencias a ON r.id_reserva = a.id_reserva AND a.activo=1
        LEFT JOIN (
-         SELECT id_reserva, MAX(id_reprogramacion) AS id_reprogramacion, MAX(motivo) AS motivo, MAX(fecha_reprogramacion) AS fecha_reprogramacion
-         FROM reprogramaciones_reservas GROUP BY id_reserva
+         SELECT rr.id_reserva, rr.id_reprogramacion, rr.motivo, rr.fecha_reprogramacion
+         FROM reprogramaciones_reservas rr JOIN (SELECT id_reserva, MAX(id_reprogramacion) AS id FROM reprogramaciones_reservas GROUP BY id_reserva) latest ON latest.id = rr.id_reprogramacion
        ) rep ON r.id_reserva = rep.id_reserva
        WHERE r.id_usuario = ? AND r.activo = 1
        ORDER BY h.fecha DESC, h.hora_inicio DESC`,
@@ -143,7 +143,7 @@ export class ReservasRepository {
       INNER JOIN clases c ON h.id_clase = c.id_clase
       INNER JOIN entrenadores e ON h.id_entrenador = e.id_entrenador
       INNER JOIN usuarios u_ent ON e.id_usuario = u_ent.id_usuario
-      LEFT JOIN asistencias a ON r.id_reserva = a.id_reserva
+      LEFT JOIN asistencias a ON r.id_reserva = a.id_reserva AND a.activo=1
       WHERE r.activo = 1
     `;
 

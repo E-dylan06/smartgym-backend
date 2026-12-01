@@ -1,5 +1,6 @@
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
+import { pool } from './db.js';
 import { notificacionesRepository } from '../repositories/notificaciones.repository.js';
 import { sendExpoPushNotification } from '../utils/expoPush.js';
 
@@ -13,54 +14,22 @@ export const initSocket = (server) => {
     },
   });
 
-  io.use((socket, next) => {
-    const token =
-      socket.handshake.auth?.token ||
-      socket.handshake.headers?.authorization?.replace('Bearer ', '');
-
-    if (token) {
-      try {
-        const secret = process.env.JWT_SECRET || 'super_secret_jwt_key_smartgym_2026';
-        const decoded = jwt.verify(token, secret);
-        socket.user = decoded;
-      } catch (err) {
-        console.log('⚠️ [Socket.io] Token no válido o expirado:', err.message);
-      }
-    }
-    // Permitir conexión: si no tiene token en handshake, se autenticará vía registrar_usuario
-    next();
+  io.use(async (socket, next) => {
+    try {
+      const token = socket.handshake.auth?.token;
+      const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+      const [rows] = await pool.query('SELECT u.id_usuario, r.nombre AS rol FROM usuarios u JOIN roles r ON r.id_rol=u.id_rol WHERE u.id_usuario=? AND u.activo=1', [decoded.id_usuario]);
+      if (!rows.length) return next(new Error('No autorizado'));
+      socket.user = rows[0]; socket.data.exp = decoded.exp;
+      next();
+    } catch { next(new Error('No autorizado')); }
   });
-
-  io.on('connection', (socket) => {
-    let userId = socket.user?.id_usuario;
-    let userRole = (socket.user?.rol_nombre || socket.user?.rol || '').toLowerCase();
-
-    if (userId) {
-      console.log(`⚡ [Socket.io] Cliente autenticado conectado: ${socket.user?.nombre} (ID: ${userId}, Rol: ${userRole})`);
-      socket.join(`user_${userId}`);
-    }
-
-    if (userRole) {
-      socket.join(`rol_${userRole}`);
-    }
-
-    // Soporte para registro directo desde el cliente
-    socket.on('registrar_usuario', (datos) => {
-      const id = datos?.id_usuario;
-      const rol = (datos?.rol || datos?.rol_nombre || '').toLowerCase();
-      if (id) {
-        socket.join(`user_${id}`);
-        console.log(`⚡ [Socket.io] Usuario registrado en sala: user_${id}`);
-      }
-      if (rol) {
-        socket.join(`rol_${rol}`);
-        console.log(`⚡ [Socket.io] Usuario registrado en rol: rol_${rol}`);
-      }
-    });
-
-    socket.on('disconnect', () => {
-      console.log(`🔌 [Socket.io] Cliente desconectado: ${socket.user?.nombre || socket.id}`);
-    });
+  io.on('connection', socket => {
+    socket.join(`user_${socket.user.id_usuario}`);
+    socket.join(`rol_${socket.user.rol.toLowerCase()}`);
+    const timer = setTimeout(() => socket.disconnect(true), Math.min(2147483647, Math.max(0, socket.data.exp * 1000 - Date.now())));
+    socket.on('disconnect', () => clearTimeout(timer));
+    // No se aceptan salas o identidades suministradas por el cliente.
   });
 
   return io;

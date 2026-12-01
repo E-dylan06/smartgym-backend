@@ -63,7 +63,7 @@ export const forgotPassword = async (req, res, next) => {
     const result = await authService.forgotPassword(correo);
     res.json({
       ok: true,
-      message: 'Se ha generado un código de recuperación válido por 15 minutos',
+      message: 'Si existe una cuenta activa, recibirás un código válido por 15 minutos',
       data: result,
     });
   } catch (error) {

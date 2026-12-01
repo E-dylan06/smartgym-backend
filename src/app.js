@@ -1,4 +1,5 @@
 import express from 'express';
+import { pool } from './config/db.js';
 import cors from 'cors';
 import morgan from 'morgan';
 import path from 'path';
@@ -24,6 +25,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.disable('x-powered-by');
+if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 
 // Logger HTTP para desarrollo
 app.use(morgan('dev'));
@@ -37,7 +40,8 @@ app.use(express.urlencoded({ extended: true }));
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
 // Ruta de estado de salud y bienvenida
-app.get('/api/health', (req, res) => {
+app.get('/api/health', async (req, res) => {
+  try { await pool.query('SELECT 1'); } catch { return res.status(503).json({status:'error', message:'Base de datos no disponible'}); }
   res.json({
     status: 'ok',
     message: 'API SmartGym - Sistema de Citas y Asistencias en funcionamiento',

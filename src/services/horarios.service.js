@@ -1,3 +1,4 @@
+import { peruDay, isFutureSession, validCalendarDay } from '../utils/calendar.js';
 import { horariosRepository } from '../repositories/horarios.repository.js';
 
 export class HorariosService {
@@ -67,12 +68,12 @@ export class HorariosService {
     }
 
     // 3. Validar fecha
-    if (!fecha) {
+    if (!validCalendarDay(fecha)) {
       const error = new Error('El campo fecha es obligatorio (formato YYYY-MM-DD)');
       error.statusCode = 400;
       throw error;
     }
-    const hoyStr = new Date().toISOString().split('T')[0];
+    const hoyStr = peruDay();
     if (fecha < hoyStr) {
       const error = new Error('No puedes programar horarios en fechas pasadas');
       error.statusCode = 400;
@@ -134,6 +135,8 @@ export class HorariosService {
       error.statusCode = 400;
       throw error;
     }
+
+    if (!isFutureSession(fecha, hora_inicio)) throw Object.assign(new Error('La hora de inicio debe ser futura'), {statusCode:400});
 
     // 5. Determinar turno si no viene especificado
     if (!id_turno) {

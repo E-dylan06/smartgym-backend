@@ -2,7 +2,7 @@ import { asistenciasService } from '../services/asistencias.service.js';
 
 export const marcarAsistencia = async (req, res, next) => {
   try {
-    const result = await asistenciasService.marcarAsistencia(req.body);
+    const result = await asistenciasService.marcarAsistencia(req.body, req.user);
     res.json({
       ok: true,
       message: `Asistencia marcada como '${result.asistio}' exitosamente`,

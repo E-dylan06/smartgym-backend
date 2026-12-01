@@ -1,3 +1,4 @@
+import { getIO } from '../config/socket.js';
 import { adminService } from '../services/admin.service.js';
 
 export const getUsuarios = async (req, res, next) => {
@@ -20,6 +21,7 @@ export const updateRolUsuario = async (req, res, next) => {
   try {
     const { id } = req.params;
     const result = await adminService.cambiarRolUsuario(id, req.body);
+    getIO()?.in(`user_${id}`).disconnectSockets(true);
     res.json({
       ok: true,
       message: result.mensaje,
@@ -40,6 +42,7 @@ export const updateEstadoUsuario = async (req, res, next) => {
   try {
     const { id } = req.params;
     const result = await adminService.cambiarEstadoUsuario(id, req.body);
+    getIO()?.in(`user_${id}`).disconnectSockets(true);
     res.json({
       ok: true,
       message: result.mensaje,
