@@ -104,8 +104,8 @@ export class HorariosRepository {
     const conn = connection || pool;
     await conn.query(
       `UPDATE horarios
-       SET cupos_disponibles = cupos_disponibles + 1,
-           estado = 'disponible'
+       SET cupos_disponibles = LEAST(capacidad_maxima, cupos_disponibles + 1),
+           estado = CASE WHEN estado = 'cancelado' THEN 'cancelado' ELSE 'disponible' END
        WHERE id_horario = ?`,
       [id]
     );

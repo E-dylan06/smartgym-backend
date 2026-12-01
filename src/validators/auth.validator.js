@@ -73,7 +73,8 @@ export const resetPasswordValidator = [
   body('codigo')
     .trim()
     .notEmpty()
-    .withMessage('El código de recuperación es obligatorio'),
+    .withMessage('El código de recuperación es obligatorio')
+    .matches(/^\d{6}$/).withMessage('Ingresa un código de seis dígitos'),
   body('nueva_contrasenia')
     .notEmpty()
     .withMessage('La nueva contraseña es obligatoria')

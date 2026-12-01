@@ -21,29 +21,9 @@ export class AsistenciasRepository {
     );
   }
 
-  async saveMarcado(idReserva, valorAsistio) {
-    const existing = await this.findByReservaId(idReserva);
-    if (existing) {
-      await pool.query(
-        `UPDATE asistencias
-         SET asistio = ?, fecha_marcado = NOW(2)
-         WHERE id_reserva = ?`,
-        [valorAsistio, idReserva]
-      );
-    } else {
-      await pool.query(
-        `INSERT INTO asistencias (id_reserva, asistio, fecha_marcado, activo)
-         VALUES (?, ?, NOW(2), 1)`,
-        [idReserva, valorAsistio]
-      );
-    }
-
-    if (valorAsistio === 'si') {
-      await pool.query(
-        "UPDATE reservas SET estado = 'finalizada' WHERE id_reserva = ?",
-        [idReserva]
-      );
-    }
+  async saveMarcado(idReserva, valorAsistio, connection = pool) {
+    await connection.query(`INSERT INTO asistencias (id_reserva, asistio, fecha_marcado, activo) VALUES (?, ?, NOW(2), 1) ON DUPLICATE KEY UPDATE asistio=VALUES(asistio), fecha_marcado=VALUES(fecha_marcado), activo=1`, [idReserva, valorAsistio]);
+    await connection.query("UPDATE reservas SET estado='finalizada' WHERE id_reserva=?", [idReserva]);
   }
 
   async findByUserId(userId) {

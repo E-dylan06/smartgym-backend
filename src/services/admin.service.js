@@ -1,3 +1,4 @@
+import { peruDay } from '../utils/calendar.js';
 import { usuariosRepository } from '../repositories/usuarios.repository.js';
 import { entrenadoresRepository } from '../repositories/entrenadores.repository.js';
 
@@ -100,17 +101,17 @@ export class AdminService {
              c.id_clase, c.nombre AS clase_nombre,
              u_ent.nombre AS entrenador_nombre,
              COUNT(r.id_reserva) AS total_reservas,
-             SUM(CASE WHEN r.estado = 'confirmada' THEN 1 ELSE 0 END) AS reservas_confirmadas,
+             SUM(CASE WHEN r.estado IN ('confirmada','finalizada') THEN 1 ELSE 0 END) AS reservas_confirmadas,
              SUM(CASE WHEN r.estado = 'cancelada' THEN 1 ELSE 0 END) AS reservas_canceladas,
-             SUM(CASE WHEN a.asistio = 'si' THEN 1 ELSE 0 END) AS total_asistieron,
-             SUM(CASE WHEN a.asistio = 'no' THEN 1 ELSE 0 END) AS total_faltaron
+             SUM(CASE WHEN a.asistio = 'si' AND r.estado IN ('confirmada','finalizada') AND a.fecha_marcado IS NOT NULL AND TIMESTAMP(h.fecha,h.hora_inicio) <= UTC_TIMESTAMP() - INTERVAL 5 HOUR THEN 1 ELSE 0 END) AS total_asistieron,
+             SUM(CASE WHEN a.asistio = 'no' AND r.estado IN ('confirmada','finalizada') AND a.fecha_marcado IS NOT NULL AND TIMESTAMP(h.fecha,h.hora_inicio) <= UTC_TIMESTAMP() - INTERVAL 5 HOUR THEN 1 ELSE 0 END) AS total_faltaron
       FROM horarios h
       INNER JOIN clases c ON h.id_clase = c.id_clase
       INNER JOIN entrenadores e ON h.id_entrenador = e.id_entrenador
       INNER JOIN usuarios u_ent ON e.id_usuario = u_ent.id_usuario
       LEFT JOIN reservas r ON h.id_horario = r.id_horario AND r.activo = 1
-      LEFT JOIN asistencias a ON r.id_reserva = a.id_reserva
-      WHERE h.activo = 1
+      LEFT JOIN asistencias a ON r.id_reserva = a.id_reserva AND a.activo=1
+      WHERE h.activo = 1 AND h.estado <> 'cancelado'
     `;
     const params = [];
     if (fecha_desde) {
@@ -155,11 +156,13 @@ export class AdminService {
           sesiones: 0,
           inscritos: 0,
           asistieron: 0,
+          faltaron: 0,
         };
       }
       desgloseClases[r.clase_nombre].sesiones += 1;
       desgloseClases[r.clase_nombre].inscritos += inscritos;
       desgloseClases[r.clase_nombre].asistieron += asistieron;
+      desgloseClases[r.clase_nombre].faltaron += faltaron;
 
       const fStr = r.fecha instanceof Date ? r.fecha.toISOString().split('T')[0] : String(r.fecha).substring(0, 10);
 
@@ -178,7 +181,8 @@ export class AdminService {
     });
 
     const ocupacionPromedio = totalCapacidad > 0 ? Math.round((totalReservas / totalCapacidad) * 100) : 0;
-    const tasaAsistencia = totalReservas > 0 ? Math.round((totalAsistieron / totalReservas) * 100) : 0;
+    const totalMarcadas = totalAsistieron + totalFaltaron;
+    const tasaAsistencia = totalMarcadas ? Math.round(totalAsistieron / totalMarcadas * 100) : null;
 
     return {
       kpis: {
@@ -187,6 +191,8 @@ export class AdminService {
         total_inscritos: totalReservas,
         total_asistieron: totalAsistieron,
         total_faltaron: totalFaltaron,
+        total_marcadas: totalMarcadas,
+        total_pendientes: Math.max(0,totalReservas-totalMarcadas),
         ocupacion_promedio_pct: ocupacionPromedio,
         tasa_asistencia_pct: tasaAsistencia,
       },
@@ -202,17 +208,16 @@ export class AdminService {
              esp.nombre AS especialidad_nombre, e.tarifa_hora,
              COUNT(h.id_horario) AS clases_programadas,
              SUM(c.duracion_minutos) AS minutos_totales,
-             SUM(CASE WHEN h.fecha < CURDATE() THEN 1 ELSE 0 END) AS clases_dictadas,
-             SUM(CASE WHEN h.fecha < CURDATE() THEN c.duracion_minutos ELSE 0 END) AS minutos_dictados,
-             COUNT(r.id_reserva) AS total_alumnos_atendidos,
-             SUM(CASE WHEN a.asistio = 'si' THEN 1 ELSE 0 END) AS total_asistencias_confirmadas
+             SUM(CASE WHEN TIMESTAMP(h.fecha,h.hora_fin) <= UTC_TIMESTAMP() - INTERVAL 5 HOUR THEN 1 ELSE 0 END) AS clases_dictadas,
+             SUM(CASE WHEN TIMESTAMP(h.fecha,h.hora_fin) <= UTC_TIMESTAMP() - INTERVAL 5 HOUR THEN TIMESTAMPDIFF(MINUTE,TIMESTAMP(h.fecha,h.hora_inicio),TIMESTAMP(h.fecha,h.hora_fin)) ELSE 0 END) AS minutos_dictados,
+             SUM(COALESCE(stats.alumnos,0)) AS total_alumnos_atendidos,
+             SUM(COALESCE(stats.asistencias,0)) AS total_asistencias_confirmadas
       FROM entrenadores e
       INNER JOIN usuarios u ON e.id_usuario = u.id_usuario
       LEFT JOIN especialidades esp ON e.id_especialidad = esp.id_especialidad
-      LEFT JOIN horarios h ON e.id_entrenador = h.id_entrenador AND h.activo = 1
+      LEFT JOIN horarios h ON e.id_entrenador = h.id_entrenador AND h.activo = 1 AND h.estado <> 'cancelado'
       LEFT JOIN clases c ON h.id_clase = c.id_clase
-      LEFT JOIN reservas r ON h.id_horario = r.id_horario AND r.estado = 'confirmada' AND r.activo = 1
-      LEFT JOIN asistencias a ON r.id_reserva = a.id_reserva
+      LEFT JOIN (SELECT r.id_horario, COUNT(*) AS alumnos, SUM(CASE WHEN a.asistio='si' AND a.fecha_marcado IS NOT NULL THEN 1 ELSE 0 END) AS asistencias FROM reservas r LEFT JOIN asistencias a ON a.id_reserva=r.id_reserva AND a.activo=1 WHERE r.activo=1 AND r.estado IN ('confirmada','finalizada') GROUP BY r.id_horario) stats ON stats.id_horario=h.id_horario
       WHERE e.activo = 1 AND u.activo = 1
     `;
     const params = [];
@@ -228,16 +233,16 @@ export class AdminService {
     query += ' GROUP BY e.id_entrenador ORDER BY u.nombre ASC';
     const [rows] = await pool.query(query, params);
 
-    let totalHorasGimnasio = 0;
+    let totalMinutosGimnasio = 0;
     let totalNominaEstimada = 0;
 
     const reporte = rows.map((r) => {
-      const tarifa = Number(r.tarifa_hora) || 35.0;
+      const tarifa = Number(r.tarifa_hora ?? 0);
       const minDictados = Number(r.minutos_dictados) || 0;
-      const horasDictadas = Number((minDictados / 60).toFixed(1));
-      const honorariosEstimados = Number((horasDictadas * tarifa).toFixed(2));
+      const horasDictadas = Number((minDictados / 60).toFixed(2));
+      const honorariosEstimados = Number(((minDictados / 60) * tarifa).toFixed(2));
 
-      totalHorasGimnasio += horasDictadas;
+      totalMinutosGimnasio += minDictados;
       totalNominaEstimada += honorariosEstimados;
 
       return {
@@ -260,7 +265,7 @@ export class AdminService {
     return {
       kpis: {
         total_entrenadores: reporte.length,
-        total_horas_dictadas: Number(totalHorasGimnasio.toFixed(1)),
+        total_horas_dictadas: Number((totalMinutosGimnasio/60).toFixed(2)),
         total_nomina_estimada: Number(totalNominaEstimada.toFixed(2)),
         total_nomina_formateada: `S/ ${totalNominaEstimada.toFixed(2)}`,
       },
@@ -299,7 +304,7 @@ export class AdminService {
       throw error;
     }
 
-    const hoyStr = new Date().toISOString().split('T')[0];
+    const hoyStr = peruDay();
     if (fecha < hoyStr) {
       const error = new Error('No puedes bloquear fechas pasadas');
       error.statusCode = 400;

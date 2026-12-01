@@ -13,6 +13,7 @@ export const pool = mysql.createPool({
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0,
+  dateStrings: ['DATE'], // conservar días de calendario sin conversión UTC
 });
 
 // Función para verificar la conexión inicial

@@ -26,7 +26,7 @@ export const errorHandler = (err, req, res, next) => {
   const statusCode = err.statusCode || 500;
   res.status(statusCode).json({
     ok: false,
-    message: err.message || 'Error interno del servidor',
+    message: statusCode >= 500 ? 'Error interno del servidor' : (err.message || 'Error de solicitud'),
     ...(process.env.NODE_ENV === 'development' && { stack: err.stack }),
   });
 };

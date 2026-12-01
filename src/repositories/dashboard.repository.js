@@ -16,7 +16,7 @@ export class DashboardRepository {
        FROM usuarios 
        WHERE id_rol = 3 
          AND activo = 1 
-         AND fecha_fin_membresia >= CURDATE()`
+         AND fecha_fin_membresia >= DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR)`
     );
     const sociosActivos = sociosActivosRows[0]?.total || 0;
     const sociosInactivos = Math.max(0, totalSocios - sociosActivos);
@@ -28,7 +28,7 @@ export class DashboardRepository {
        INNER JOIN planes_membresia pm ON u.id_plan = pm.id_plan
        WHERE u.id_rol = 3 
          AND u.activo = 1 
-         AND u.fecha_fin_membresia >= CURDATE()`
+         AND u.fecha_fin_membresia >= DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR)`
     );
     const ingresosEstimados = parseFloat(ingresosRows[0]?.total_ingresos || 0);
 
@@ -37,8 +37,8 @@ export class DashboardRepository {
       `SELECT COUNT(*) AS total
        FROM reservas
        WHERE activo = 1
-         AND MONTH(fecha_reserva) = MONTH(CURDATE())
-         AND YEAR(fecha_reserva) = YEAR(CURDATE())`
+         AND MONTH(fecha_reserva) = MONTH(DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR))
+         AND YEAR(fecha_reserva) = YEAR(DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR))`
     );
     const reservasMes = reservasMesRows[0]?.total || 0;
 
@@ -49,7 +49,7 @@ export class DashboardRepository {
        INNER JOIN horarios h ON r.id_horario = h.id_horario
        WHERE r.activo = 1 
          AND r.estado = 'confirmada'
-         AND DATE(h.fecha) = CURDATE()`
+         AND DATE(h.fecha) = DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR)`
     );
     const reservasHoy = reservasHoyRows[0]?.total || 0;
 
@@ -58,14 +58,14 @@ export class DashboardRepository {
       `SELECT 
          COUNT(*) AS total_marcadas,
          COALESCE(SUM(CASE WHEN asistio = 'si' THEN 1 ELSE 0 END), 0) AS asistieron
-       FROM asistencias
-       WHERE activo = 1`
+       FROM asistencias a JOIN reservas r ON a.id_reserva=r.id_reserva JOIN horarios h ON h.id_horario=r.id_horario
+       WHERE a.activo = 1 AND a.fecha_marcado IS NOT NULL AND r.activo=1 AND r.estado IN ('confirmada','finalizada') AND h.activo=1 AND h.estado <> 'cancelado' AND TIMESTAMP(h.fecha,h.hora_inicio) <= UTC_TIMESTAMP() - INTERVAL 5 HOUR`
     );
     const totalMarcadas = asistenciasRows[0]?.total_marcadas || 0;
     const totalAsistieron = asistenciasRows[0]?.asistieron || 0;
     const tasaAsistencia = totalMarcadas > 0 
       ? Math.round((totalAsistieron / totalMarcadas) * 100) 
-      : 0;
+      : null;
 
     return {
       totalSocios,
@@ -75,6 +75,7 @@ export class DashboardRepository {
       reservasMes,
       reservasHoy,
       totalAsistieron,
+      totalMarcadas,
       tasaAsistencia,
     };
   }
@@ -94,7 +95,7 @@ export class DashboardRepository {
        LEFT JOIN entrenadores e ON h.id_entrenador = e.id_entrenador
        LEFT JOIN usuarios u ON e.id_usuario = u.id_usuario
        LEFT JOIN turnos t ON h.id_turno = t.id_turno
-       WHERE h.activo = 1
+       WHERE h.activo = 1 AND h.fecha >= DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR) AND h.estado <> 'cancelado'
        ORDER BY h.fecha ASC, h.hora_inicio ASC
        LIMIT ?`,
       [limite]
@@ -150,13 +151,13 @@ export class DashboardRepository {
     const [porVencer] = await pool.query(
       `SELECT u.id_usuario, u.nombre, u.correo, u.telefono,
               u.fecha_fin_membresia,
-              DATEDIFF(u.fecha_fin_membresia, CURDATE()) AS dias_restantes,
+              DATEDIFF(u.fecha_fin_membresia, DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR)) AS dias_restantes,
               pm.nombre AS plan_nombre
        FROM usuarios u
        LEFT JOIN planes_membresia pm ON u.id_plan = pm.id_plan
        WHERE u.id_rol = 3
          AND u.activo = 1
-         AND u.fecha_fin_membresia BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 7 DAY)
+         AND u.fecha_fin_membresia BETWEEN DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR) AND DATE_ADD(DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR), INTERVAL 7 DAY)
        ORDER BY u.fecha_fin_membresia ASC
        LIMIT 10`
     );
@@ -169,7 +170,7 @@ export class DashboardRepository {
        INNER JOIN clases c ON h.id_clase = c.id_clase
        WHERE h.activo = 1
          AND h.cupos_disponibles = 0
-         AND h.fecha >= CURDATE()
+         AND h.fecha >= DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR)
        ORDER BY h.fecha ASC
        LIMIT 5`
     );

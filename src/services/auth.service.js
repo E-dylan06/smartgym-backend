@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { usuariosRepository } from '../repositories/usuarios.repository.js';
@@ -11,7 +12,7 @@ export class AuthService {
   }
 
   generateToken(user) {
-    const secret = process.env.JWT_SECRET || 'super_secret_jwt_key_smartgym_2026';
+    const secret = process.env.JWT_SECRET;
     const expiresIn = process.env.JWT_EXPIRES_IN || '24h';
     return jwt.sign(
       {
@@ -102,17 +103,6 @@ export class AuthService {
     }
 
     if (!passwordMatches) {
-      if (
-        user.contrasenia === contrasenia ||
-        (user.contrasenia.startsWith('$2b$10$hash') && contrasenia === '123456')
-      ) {
-        passwordMatches = true;
-        const newHash = await bcrypt.hash(contrasenia, 10);
-        await this.repository.updatePassword(user.id_usuario, newHash);
-      }
-    }
-
-    if (!passwordMatches) {
       const error = new Error('Credenciales inválidas: Contraseña incorrecta');
       error.statusCode = 401;
       throw error;
@@ -149,10 +139,6 @@ export class AuthService {
       isValid = false;
     }
 
-    if (!isValid && currentHash === contrasenia_actual) {
-      isValid = true;
-    }
-
     if (!isValid) {
       const error = new Error('La contraseña actual ingresada es incorrecta');
       error.statusCode = 400;
@@ -164,30 +150,22 @@ export class AuthService {
   }
 
   async forgotPassword(correo) {
+    if (!process.env.RESEND_API_KEY || !process.env.RESET_EMAIL_FROM) throw Object.assign(new Error('Recuperación por correo aún no configurada. Contacta a administración.'), {statusCode:503});
+    const key = correo.trim().toLowerCase();
+    for (const [k,v] of passwordResetCodes) if (v.expiresAt <= Date.now()) passwordResetCodes.delete(k);
+    const existing = passwordResetCodes.get(key);
+    if (existing && Date.now() - existing.createdAt < 60000) return {};
     const user = await this.repository.findByEmail(correo);
-    const isActivo = user && (Buffer.isBuffer(user.activo) ? user.activo[0] === 1 : Boolean(user.activo));
-    if (!user || !isActivo) {
-      const error = new Error('No existe una cuenta activa con el correo proporcionado');
-      error.statusCode = 404;
-      throw error;
-    }
-
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiresAt = Date.now() + 15 * 60 * 1000;
-
-    passwordResetCodes.set(correo.toLowerCase(), {
-      code,
-      expiresAt,
-      id_usuario: user.id_usuario,
-    });
-
-    console.log(`🔑 [Recuperación SmartGym] Código generado para ${correo}: ${code}`);
-
-    return {
-      correo,
-      codigo_demo: code,
-      instrucciones: 'Utiliza este código en la pantalla de restablecimiento de contraseña',
-    };
+    const active = user && (Buffer.isBuffer(user.activo) ? user.activo[0] === 1 : Boolean(user.activo));
+    if (!active) return {};
+    const code = String(randomInt(100000, 1000000));
+    const record = { code, createdAt: Date.now(), expiresAt: Date.now()+15*60*1000, id_usuario:user.id_usuario, attempts:0 };
+    passwordResetCodes.set(key, record);
+    try {
+      const response = await fetch('https://api.resend.com/emails', {method:'POST', headers:{Authorization:`Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type':'application/json'}, body:JSON.stringify({from:process.env.RESET_EMAIL_FROM,to:[user.correo],subject:'SmartGym: recuperación de acceso',text:`Tu código es ${code}. Vence en 15 minutos. Si no solicitaste este cambio, ignora este mensaje.`}),signal:AbortSignal.timeout(10000)});
+      if (!response.ok) throw new Error('Proveedor de correo no disponible');
+    } catch { passwordResetCodes.delete(key); throw Object.assign(new Error('No se pudo enviar el correo. Intenta más tarde.'),{statusCode:503}); }
+    return {};
   }
 
   async resetPassword({ correo, codigo, nueva_contrasenia }) {
@@ -205,16 +183,17 @@ export class AuthService {
       throw error;
     }
 
+    record.attempts += 1;
+    if (record.attempts > 5) { passwordResetCodes.delete(correo.toLowerCase()); throw Object.assign(new Error('Solicita otro código'), {statusCode:429}); }
     if (record.code !== codigo.trim()) {
       const error = new Error('El código de recuperación es incorrecto');
       error.statusCode = 400;
       throw error;
     }
 
+    passwordResetCodes.delete(correo.toLowerCase());
     const hashedPassword = await bcrypt.hash(nueva_contrasenia, 10);
     await this.repository.updatePassword(record.id_usuario, hashedPassword);
-
-    passwordResetCodes.delete(correo.toLowerCase());
   }
 }
 

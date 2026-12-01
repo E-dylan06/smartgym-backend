@@ -15,8 +15,8 @@ export const authenticateToken = async (req, res, next) => {
       });
     }
 
-    const secret = process.env.JWT_SECRET || 'super_secret_jwt_key_smartgym_2026';
-    const decoded = jwt.verify(token, secret);
+    const secret = process.env.JWT_SECRET;
+    const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] });
 
     // Consultar usuario en la BD para asegurar que sigue activo
     const [rows] = await pool.query(
@@ -50,10 +50,11 @@ export const authenticateToken = async (req, res, next) => {
       return res.status(403).json({
         ok: false,
         message: 'Tu cuenta se encuentra inactiva. Contacta a administración.',
+        inactive: true,
       });
     }
 
-    req.user = user;
+    req.user = { ...user, rol_nombre: user.rol };
     next();
   } catch (error) {
     if (error.name === 'TokenExpiredError') {
